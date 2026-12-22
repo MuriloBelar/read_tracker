@@ -771,7 +771,7 @@ try {
       }
     }
   });
-  await lib.click('#topics [title="All topics"]');
+  await lib.locator('#topics [title="All topics"]').click(); // retries if the list is redrawn meanwhile
   await lib.evaluate(() => document.querySelectorAll("#stages .nav")[4].click()); // All
   await lib.select("#site", "delete-me.example.com");
   await lib.waitForFunction(() => document.getElementById("bulk-delete")?.textContent === "Delete 3");

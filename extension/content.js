@@ -1,4 +1,4 @@
-// Runs in web pages and in the reading view. It only measures which parts of the text have been
+// Runs in web pages and in the reading view, but does nothing on pages that aren't saved. It only measures which parts of the text have been
 // on screen and shows the read / not read marker; background.js decides whether that counts as read.
 (() => {
   globalThis.studyTrackerStop?.(); // a copy left over from before the extension was updated
@@ -13,7 +13,7 @@
   const BLOCK = "p, li, pre, blockquote, dd, dt, td, th, figcaption, h1, h2, h3, h4, h5, h6, div, section, article, main, body";
   const inReader = location.protocol === "chrome-extension:";
 
-  let page, blocks, words, seen, observer, onScreen, dirty, lastScan, lastReport, lastSent;
+  let page, tracked, blocks, words, seen, observer, onScreen, dirty, lastScan, lastReport, lastSent;
 
   // Links within a page change only the hash; single-page apps may route through it.
   const pageUrl = () => (/^#!?\//.test(location.hash) ? location.href : location.href.split("#")[0]);
@@ -79,14 +79,6 @@
     return out.join("");
   }
 
-  // Used only for pages that aren't in the library: home pages and web apps are never marked read.
-  function isArticle() {
-    if (document.querySelector('meta[property="og:type"][content="article" i], meta[name^="citation_" i], [itemprop="articleBody"]')) return true;
-    if (document.querySelectorAll("article").length === 1) return true;
-    return [...document.querySelectorAll('script[type="application/ld+json"]')]
-      .some((s) => /"@type"\s*:\s*\[?\s*"[^"]*(Article|BlogPosting)"/.test(s.textContent));
-  }
-
   // An abstract is not the paper, and Chrome's PDF viewer hides its text: only time counts there.
   const measurable = () => /html/.test(document.contentType) &&
     !(/(^|\.)arxiv\.org$/.test(location.hostname) && location.pathname.startsWith("/abs/"));
@@ -97,17 +89,18 @@
   }
 
   function report() {
-    if (!words) return;
+    if (!tracked || !words) return;
     const buckets = seenBuckets();
     const now = `${words} ${buckets}`;
     if (now === lastSent) return;
     lastSent = now;
     lastReport = Date.now();
-    send({ type: "progress", url: page, words, seen: buckets, isArticle: isArticle() });
+    send({ type: "progress", url: page, words, seen: buckets });
   }
 
   function start() {
     page = pageUrl();
+    tracked = false;
     seen = new Set(); // texts rather than elements, so a page that redraws itself keeps its progress
     onScreen = new Map();
     blocks = new Map();
@@ -126,18 +119,30 @@
     });
     dismissed = shown = null;
     showMarker(null);
-    send({ type: "pageMark", url: page }).then((mark) => showMarker(mark));
-    if (measurable()) scan();
+    const asked = page;
+    send({ type: "pageMark", url: page }).then((state) => { if (state && asked === page) update(state); });
+  }
+
+  // Following starts when the page is saved and stops when it is removed from the library.
+  function update(state) {
+    if (state.tracked && !tracked) {
+      tracked = true;
+      if (measurable()) scan();
+    } else if (!state.tracked && tracked) {
+      tracked = false;
+      observer.disconnect();
+      onScreen.clear();
+      seen.clear();
+      lastSent = "";
+    }
+    showMarker(state.mark);
   }
 
   function tick() {
     if (!chrome.runtime?.id) return stop();
     if (pageUrl() !== page) { report(); start(); return; }
-    if (document.visibilityState !== "visible" || !measurable()) return;
-    if (dirty && Date.now() - lastScan > 3000) {
-      scan();
-      showMarker(currentMark); // the article may have loaded only now
-    }
+    if (!tracked || document.visibilityState !== "visible" || !measurable()) return;
+    if (dirty && Date.now() - lastScan > 3000) scan();
     const time = performance.now();
     for (const [node, since] of onScreen) {
       const parts = blocks.get(node) || [];
@@ -202,7 +207,6 @@
   function showMarker(mark) {
     if (inReader) return; // the reading view already shows the stage
     currentMark = mark;
-    if (mark && !mark.known && !isArticle()) mark = null; // unsaved home pages and web apps get no label
     const state = mark ? mark.text : null;
     if (state === dismissed) mark = null;
     if (mark && state === shown && host?.isConnected) return;
@@ -248,7 +252,7 @@
   }
 
   function onMessage(msg) {
-    if (msg.type === "mark" && msg.url.split("#")[0] === location.href.split("#")[0]) showMarker(msg.mark);
+    if (msg.type === "mark" && msg.url.split("#")[0] === location.href.split("#")[0]) update(msg);
   }
   function onVisibility() {
     if (document.visibilityState === "hidden") { report(); return; }

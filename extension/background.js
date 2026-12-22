@@ -1,6 +1,6 @@
 import {
-  DEFAULT_SETTINGS, SINGLE_TOPIC, STAGE_LABELS, STAGES, addTab, applyAutoRead, applyUnsavedRead, chooseTopic, creditTime, doiKey, ensureTopic,
-  fmtDate, fmtDuration, importDb, loadDb, mergeProgress, mergeTabs, newArticle, normalizeUrl, pruneDwell, pruneTopics,
+  DEFAULT_SETTINGS, SINGLE_TOPIC, STAGE_LABELS, STAGES, addTab, applyAutoRead, chooseTopic, creditTime, doiKey, ensureTopic,
+  fmtDate, fmtDuration, importDb, loadDb, mergeProgress, mergeTabs, newArticle, normalizeUrl, pruneTopics,
   renameTopic, resolveKey, saveDb, setStage
 } from "./common.js";
 import { SEED_TOPIC, SEED_ARTICLES } from "./seed.js";
@@ -48,6 +48,7 @@ on(chrome.runtime.onInstalled, async (details) => {
   item("mark-read", "Mark this page as read");
   item("mark-later", "Read this page later");
   item("open-library", "Open library");
+  await chrome.storage.local.remove("dwell"); // older versions also kept time spent on pages that weren't saved
   // Chrome adds content.js only to pages opened from now on; add it to the ones already open.
   for (const t of await chrome.tabs.query({ url: ["http://*/*", "https://*/*"] })) {
     chrome.scripting.executeScript({ target: { tabId: t.id }, files: ["content.js"] }).catch(() => {});
@@ -68,62 +69,41 @@ on(chrome.runtime.onInstalled, async (details) => {
 const PROGRESS_MAX_AGE = 180 * 24 * 3600 * 1000;
 const getLocal = async (name) => (await chrome.storage.local.get(name))[name] || {};
 
+// Only saved articles are followed. Everything about other pages is ignored.
 async function recordProgress(msg) {
   const db = await loadDb();
-  const key = keyForUrl(db, msg.url);
-  if (!key) return;
-  const [dwell, progress] = [await getLocal("dwell"), await getLocal("progress")];
-  const a = Object.hasOwn(db.articles, key) ? db.articles[key] : null;
-  if (a ? a.status === "read" || a.status === "skipped" : dwell[key]?.readAt) return;
+  const a = articleForUrl(db, msg.url);
+  if (!a || a.status === "read" || a.status === "skipped") return;
+  const progress = await getLocal("progress");
   const now = Date.now();
-  const p = progress[key] = mergeProgress(progress[key], msg, now);
-  const read = a ? applyAutoRead(a, db.settings, now, p) : applyUnsavedRead(dwell[key], db.settings, now, p);
-  if (read) delete progress[key];
-  for (const [k, v] of Object.entries(progress)) if (now - v.at > PROGRESS_MAX_AGE) delete progress[k];
+  const p = progress[a.key] = mergeProgress(progress[a.key], msg, now);
+  const read = applyAutoRead(a, db.settings, now, p);
+  if (read) delete progress[a.key];
+  for (const [k, v] of Object.entries(progress)) {
+    if (now - v.at > PROGRESS_MAX_AGE || !Object.hasOwn(db.articles, k)) delete progress[k];
+  }
   await chrome.storage.local.set({ progress });
-  if (!read) return;
-  if (a) return saveDb(db);
-  await chrome.storage.local.set({ dwell });
-  await refreshAll(db);
+  if (read) await saveDb(db);
 }
 
-async function markUnread({ url }) {
+async function markPage({ url }, stage) {
   const db = await loadDb();
-  const key = keyForUrl(db, url);
-  if (!key) return;
-  const [dwell, progress] = [await getLocal("dwell"), await getLocal("progress")];
-  delete dwell[key];
-  delete progress[key];
-  await chrome.storage.local.set({ dwell, progress });
-  if (!Object.hasOwn(db.articles, key)) return refreshAll(db);
-  setStage(db.articles[key], "later", Date.now());
+  const a = articleForUrl(db, url);
+  if (!a) return;
+  const progress = await getLocal("progress");
+  delete progress[a.key];
+  await chrome.storage.local.set({ progress });
+  setStage(a, stage, Date.now());
   await saveDb(db);
 }
 
-async function markRead({ url }) {
-  const db = await loadDb();
-  const key = keyForUrl(db, url);
-  if (!key) return;
-  const now = Date.now();
-  if (Object.hasOwn(db.articles, key)) {
-    setStage(db.articles[key], "read", now);
-    return saveDb(db);
-  }
-  const dwell = await getLocal("dwell");
-  dwell[key] = { secs: 0, ...dwell[key], at: now, readAt: now };
-  await chrome.storage.local.set({ dwell });
-  await refreshAll(db);
-}
-
-// What the page itself should show, or null. `known` is false for a page we know nothing about;
-// content.js then shows the label only if the page is an article.
-function markFor(db, dwell, url) {
-  const key = keyForUrl(db, url);
-  if (!key || !db.settings.showMarker) return null;
-  const a = Object.hasOwn(db.articles, key) ? db.articles[key] : null;
-  const readAt = a ? a.readAt : dwell[key]?.readAt;
-  if (a ? a.status !== "read" : !readAt) return { read: false, known: Boolean(a), text: "Not read yet" };
-  return { read: true, known: true, text: readAt ? `Read on ${fmtDate(readAt)}` : "Already read" };
+// Tells content.js whether to follow the page, and which label to show on it.
+function pageState(db, url) {
+  const a = articleForUrl(db, url);
+  if (!a) return { tracked: false, mark: null };
+  const read = a.status === "read";
+  const text = !read ? "Not read yet" : a.readAt ? `Read on ${fmtDate(a.readAt)}` : "Already read";
+  return { tracked: true, mark: db.settings.showMarker ? { read, text } : null };
 }
 
 // ---------- reading time (tab visible, window focused, not idle) ----------
@@ -138,16 +118,14 @@ async function flushActive() {
   const secs = Math.min((Date.now() - active.since) / 1000, MAX_CHUNK_SEC);
   if (secs <= 0) return;
   const db = await loadDb();
-  const { dwell = {} } = await chrome.storage.local.get("dwell");
+  const a = articleForUrl(db, active.url);
+  if (!a) return;
   const progress = await getLocal("progress");
-  const key = keyForUrl(db, active.url);
-  if (!key) return;
-  const read = creditTime(db, dwell, key, secs, Date.now(), progress[key]);
-  pruneDwell(dwell, Date.now());
-  if (read) delete progress[key];
-  await chrome.storage.local.set({ dwell, progress });
-  if (db.articles[key]) await saveDb(db);
-  else if (read) await refreshAll(db);
+  if (creditTime(db, a.key, secs, Date.now(), progress[a.key])) {
+    delete progress[a.key];
+    await chrome.storage.local.set({ progress });
+  }
+  await saveDb(db);
 }
 
 // Credit the time so far, then keep counting on whatever page is in front of the user now.
@@ -214,21 +192,6 @@ async function saveAlias(tabId, key, canonical) {
   const db = await loadDb();
   if (known(db, key)) return;
   db.aliases[key] = canonical;
-  const { dwell = {} } = await chrome.storage.local.get("dwell");
-  const progress = await getLocal("progress");
-  const now = Date.now();
-  if (progress[key]) {
-    progress[canonical] = mergeProgress(progress[canonical], progress[key], now);
-    delete progress[key];
-  }
-  const previous = dwell[key];
-  if (previous) {
-    const { secs, readAt } = previous;
-    delete dwell[key];
-    creditTime(db, dwell, canonical, secs, now, progress[canonical]);
-    if (readAt && dwell[canonical]) dwell[canonical].readAt ||= readAt;
-  }
-  await chrome.storage.local.set({ dwell, progress });
   await saveDb(db);
   const tab = await chrome.tabs.get(tabId).catch(() => null);
   if (tab && normalizeUrl(tabUrl(tab)) === key) await maybeNotifyRevisit(tab, db);
@@ -241,12 +204,10 @@ async function refreshTab(tab, db) {
   if (tab?.id === undefined) return;
   const url = tabUrl(tab);
   const a = articleForUrl(db, url);
-  const dwell = await getLocal("dwell");
-  const readAt = !a && dwell[keyForUrl(db, url)]?.readAt;
-  const [text, color] = a ? BADGES[a.status] : readAt ? BADGES.read : [""];
+  const [text, color] = a ? BADGES[a.status] : [""];
   // A page that is still loading has no content script yet; it asks for its mark once it has.
-  if (normalizeUrl(url)) chrome.tabs.sendMessage(tab.id, { type: "mark", url, mark: markFor(db, dwell, url) }).catch(() => {});
-  const title = !a ? (readAt ? `Read on ${fmtDate(readAt)} (not saved)\n\nClick to save this page` : DEFAULT_TITLE) : [
+  if (normalizeUrl(url)) chrome.tabs.sendMessage(tab.id, { type: "mark", url, ...pageState(db, url) }).catch(() => {});
+  const title = !a ? DEFAULT_TITLE : [
     `${STAGE_LABELS[a.status]}${a.readAt ? " on " + fmtDate(a.readAt) : ""}`,
     `Topic: ${a.topics.join(", ") || "none"}`,
     `Reading time: ${fmtDuration(a.dwellSec)}`,
@@ -326,10 +287,8 @@ async function saveCurrentTab(tab) {
     return { status: "existing", article: freshDb.articles[key], topics: sortedTopicNames(freshDb), windowId: tab.windowId };
   }
   const now = Date.now();
-  const { dwell = {} } = await chrome.storage.local.get("dwell");
   ensureTopic(freshDb, SINGLE_TOPIC, now);
-  const article = addTab(freshDb, dwell, key, { url, title: tab.title }, SINGLE_TOPIC, now, await getLocal("progress"));
-  await chrome.storage.local.set({ dwell });
+  const article = addTab(freshDb, key, { url, title: tab.title }, SINGLE_TOPIC, now);
   await saveDb(freshDb);
   await setNotified({ [tab.id]: key });
   await track();
@@ -362,11 +321,9 @@ async function saveSelectedTabs({ tabIds, close = false, windowId } = {}, sender
 
   const effectiveWindowId = targetWindowId ?? picked[0].windowId;
   const db = await loadDb();
-  const { dwell = {} } = await chrome.storage.local.get("dwell");
   const topic = chooseTopic(db, tabs);
-  const res = mergeTabs(db, tabs, dwell, topic, Date.now(), await getLocal("progress"));
+  const res = mergeTabs(db, tabs, topic);
   await saveDb(db); // must succeed before any tab is closed
-  await chrome.storage.local.set({ dwell });
   await setNotified(Object.fromEntries(tabs.map((t) => [t.id, resolveKey(db, t.url)])));
 
   let reopen;
@@ -391,10 +348,8 @@ async function savePage(tab, stage) {
   if (key) {
     const now = Date.now();
     if (!Object.hasOwn(db.articles, key)) {
-      const { dwell = {} } = await chrome.storage.local.get("dwell");
       ensureTopic(db, SINGLE_TOPIC, now);
-      addTab(db, dwell, key, { url, title: tab.title }, SINGLE_TOPIC, now, await getLocal("progress"));
-      await chrome.storage.local.set({ dwell });
+      addTab(db, key, { url, title: tab.title }, SINGLE_TOPIC, now);
     }
     if (stage) setStage(db.articles[key], stage, now);
     await saveDb(db);
@@ -516,9 +471,9 @@ async function reopenTabs({ id }, sender) {
 
 async function handle(msg, sender, currentTab) {
   if (msg.type === "progress") return recordProgress(msg);
-  if (msg.type === "pageMark") return markFor(await loadDb(), await getLocal("dwell"), msg.url);
-  if (msg.type === "markRead") return markRead(msg);
-  if (msg.type === "markUnread") return markUnread(msg);
+  if (msg.type === "pageMark") return pageState(await loadDb(), msg.url);
+  if (msg.type === "markRead") return markPage(msg, "read");
+  if (msg.type === "markUnread") return markPage(msg, "later");
   if (msg.type === "open") return openArticles(msg, sender);
   if (msg.type === "reopenTabs") return reopenTabs(msg, sender);
   if (msg.type === "saveCurrentTab") return saveCurrentTab(currentTab);

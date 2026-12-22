@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  DEFAULT_SETTINGS, OPEN_CONFIRM_THRESHOLD, applyAutoRead, applyUnsavedRead, chooseTopic, creditTime, emptyDb, importDb, inferTopicName, looksRead, mergeProgress, mergeTabs,
-  normalizeUrl, paramsToView, pruneDwell, renameTopic, resolveKey, setStage, toCsv, viewToParams
+  DEFAULT_SETTINGS, OPEN_CONFIRM_THRESHOLD, applyAutoRead, chooseTopic, creditTime, emptyDb, importDb, inferTopicName, looksRead, mergeProgress, mergeTabs,
+  normalizeUrl, paramsToView, renameTopic, resolveKey, setStage, toCsv, viewToParams
 } from "../extension/common.js";
 import { SEED_ARTICLES } from "../extension/seed.js";
 
@@ -60,10 +60,10 @@ test("learned aliases resolve, unless the page itself is saved", () => {
 
 test("save-all merges new, known and duplicate tabs", () => {
   const db = emptyDb();
-  mergeTabs(db, [tab("https://a.com/1"), tab("https://a.com/2")], {}, "First", NOW);
+  mergeTabs(db, [tab("https://a.com/1"), tab("https://a.com/2")], "First", NOW);
   setStage(db.articles["a.com/1"], "read", NOW);
   db.articles["a.com/1"].notes = "keep";
-  const res = mergeTabs(db, [tab("https://a.com/1?utm_source=x"), tab("https://a.com/3"), tab("https://a.com/3#x"), tab("chrome://settings")], {}, "Second", NOW + 1);
+  const res = mergeTabs(db, [tab("https://a.com/1?utm_source=x"), tab("https://a.com/3"), tab("https://a.com/3#x"), tab("chrome://settings")], "Second", NOW + 1);
   assert.deepEqual(res, { added: 1, alreadyKnown: 1, alreadyRead: 1, topic: "Second" });
   const a = db.articles["a.com/1"];
   assert.deepEqual([a.status, a.notes, a.topics, a.addedAt], ["read", "keep", ["First", "Second"], NOW]);
@@ -71,36 +71,30 @@ test("save-all merges new, known and duplicate tabs", () => {
   assert.equal(Object.keys(db.articles).length, 3);
 });
 
-test("time read before saving counts", () => {
-  const db = emptyDb(), dwell = {};
-  creditTime(db, dwell, "a.com/1", 70, NOW);
-  creditTime(db, dwell, "a.com/1", 60, NOW);
-  creditTime(db, dwell, "a.com/2", 60, NOW);
-  mergeTabs(db, [tab("https://a.com/1"), tab("https://a.com/2")], dwell, "T", NOW);
-  assert.equal(db.articles["a.com/1"].status, "read");
-  assert.equal(db.articles["a.com/1"].autoRead, true);
-  assert.equal(db.articles["a.com/2"].status, "inbox");
-  assert.equal(db.articles["a.com/2"].dwellSec, 60);
-  assert.deepEqual(dwell, {});
+test("a newly saved page starts unread with no reading time", () => {
+  const db = emptyDb();
+  mergeTabs(db, [tab("https://a.com/1")], "T", NOW);
+  const a = db.articles["a.com/1"];
+  assert.deepEqual([a.status, a.dwellSec, a.readAt], ["inbox", 0, null]);
 });
 
 test("auto-read at the threshold, from Inbox and Later only", () => {
   const db = emptyDb();
-  mergeTabs(db, [tab("https://a.com/1")], {}, "T", NOW);
+  mergeTabs(db, [tab("https://a.com/1")], "T", NOW);
   const a = db.articles["a.com/1"];
   setStage(a, "later", NOW);
-  assert.equal(creditTime(db, {}, a.key, 119, NOW), false);
-  assert.equal(creditTime(db, {}, a.key, 1, NOW + 5), true);
+  assert.equal(creditTime(db, a.key, 119, NOW), false);
+  assert.equal(creditTime(db, a.key, 1, NOW + 5), true);
   assert.deepEqual([a.status, a.readAt, a.autoRead], ["read", NOW + 5, true]);
 
   // sent back by hand: needs another full threshold
   setStage(a, "later", NOW + 6);
   assert.equal(a.readAt, null);
-  assert.equal(creditTime(db, {}, a.key, 100, NOW), false);
-  assert.equal(creditTime(db, {}, a.key, 20, NOW), true);
+  assert.equal(creditTime(db, a.key, 100, NOW), false);
+  assert.equal(creditTime(db, a.key, 20, NOW), true);
 
   setStage(a, "skipped", NOW);
-  assert.equal(creditTime(db, {}, a.key, 999, NOW), false);
+  assert.equal(creditTime(db, a.key, 999, NOW), false);
   setStage(a, "inbox", NOW);
   a.dwellSec += 999;
   assert.equal(applyAutoRead(a, { autoReadMinutes: 0 }, NOW), false);
@@ -119,29 +113,11 @@ test("an article counts as read by coverage and pace, not by time alone", () => 
 });
 
 test("progress adds up over visits", () => {
-  const first = mergeProgress(undefined, { words: 900, seen: "1100", isArticle: true }, NOW);
+  const first = mergeProgress(undefined, { words: 900, seen: "1100" }, NOW);
   assert.deepEqual(mergeProgress(first, { words: 800, seen: "0010" }, NOW + 1),
-    { words: 900, seen: "1110", isArticle: true, at: NOW + 1 });
+    { words: 900, seen: "1110", at: NOW + 1 });
   assert.equal(mergeProgress(first, { words: 900, seen: "00001" }, NOW).seen, "00001");
   assert.throws(() => mergeProgress(undefined, { words: 1, seen: "x" }, NOW));
-});
-
-test("unsaved articles are remembered as read and keep that when saved", () => {
-  const db = emptyDb(), dwell = {}, p = { words: 460, seen: "1111", isArticle: true };
-  assert.equal(creditTime(db, dwell, "a.com/1", 50, NOW, p), true);
-  assert.equal(creditTime(db, dwell, "a.com/2", 999, NOW, { ...p, isArticle: false }), false);
-  assert.equal(applyUnsavedRead(dwell["a.com/1"], db.settings, NOW + 9, p), false);
-  pruneDwell(dwell, NOW + 30 * 864e5);
-  assert.deepEqual(Object.keys(dwell), ["a.com/1"]);
-  mergeTabs(db, [tab("https://a.com/1")], dwell, "T", NOW + 99);
-  const a = db.articles["a.com/1"];
-  assert.deepEqual([a.status, a.readAt, a.autoRead], ["read", NOW, true]);
-});
-
-test("old unsaved reading time is forgotten", () => {
-  const dwell = { old: { secs: 5, at: NOW - 8 * 864e5 }, recent: { secs: 5, at: NOW - 864e5 } };
-  pruneDwell(dwell, NOW);
-  assert.deepEqual(Object.keys(dwell), ["recent"]);
 });
 
 test("topic names come from what the titles share", () => {
@@ -156,7 +132,7 @@ test("a reopened topic is continued; otherwise names stay unique", () => {
   const db = emptyDb();
   const tabs = [tab("https://a.com/1", "Coral reefs bleaching"), tab("https://a.com/2", "Coral reefs recovery")];
   assert.equal(chooseTopic(db, tabs), "Coral reefs");
-  mergeTabs(db, tabs, {}, "Coral reefs", NOW);
+  mergeTabs(db, tabs, "Coral reefs", NOW);
   renameTopic(db, "Coral reefs", "Reefs", NOW);
   assert.equal(chooseTopic(db, [...tabs, tab("https://a.com/3", "Other")]), "Reefs");
   renameTopic(db, "Reefs", "Coral reefs", NOW);
@@ -166,8 +142,8 @@ test("a reopened topic is continued; otherwise names stay unique", () => {
 
 test("renaming onto an existing topic merges them", () => {
   const db = emptyDb();
-  mergeTabs(db, [tab("https://a.com/1")], {}, "A", NOW);
-  mergeTabs(db, [tab("https://a.com/1"), tab("https://a.com/2")], {}, "B", NOW);
+  mergeTabs(db, [tab("https://a.com/1")], "A", NOW);
+  mergeTabs(db, [tab("https://a.com/1"), tab("https://a.com/2")], "B", NOW);
   renameTopic(db, "A", "B", NOW);
   assert.deepEqual(Object.keys(db.topics), ["B"]);
   assert.deepEqual(db.articles["a.com/1"].topics, ["B"]);
@@ -175,7 +151,7 @@ test("renaming onto an existing topic merges them", () => {
 
 test("export and import round-trip; import merges and rejects bad data", () => {
   const db = emptyDb();
-  mergeTabs(db, [tab("https://a.com/1"), tab("https://a.com/2")], {}, "A", NOW);
+  mergeTabs(db, [tab("https://a.com/1"), tab("https://a.com/2")], "A", NOW);
   setStage(db.articles["a.com/1"], "read", NOW);
   db.aliases["x.com/1"] = "doi:10.1000/1";
   const copy = JSON.parse(JSON.stringify(db));
@@ -195,7 +171,7 @@ test("export and import round-trip; import merges and rejects bad data", () => {
 
 test("CSV quotes cells and defuses formulas", () => {
   const db = emptyDb();
-  mergeTabs(db, [tab("https://a.com/1", '=HYPERLINK("x"), hi')], {}, "A", NOW);
+  mergeTabs(db, [tab("https://a.com/1", '=HYPERLINK("x"), hi')], "A", NOW);
   assert.match(toCsv(Object.values(db.articles)), /\r\n"'=HYPERLINK\(""x""\), hi",https:\/\/a\.com\/1,Inbox,A,/);
 });
 

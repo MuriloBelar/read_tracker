@@ -11,7 +11,6 @@ const pages = {
   "/long": `<nav>Menu</nav><article><h1>Long study</h1>${text(30)}${refs}</article>`,
   "/unsaved": `<article><h1>Unsaved study</h1>${text(12)}</article>`,
   "/block": `<article><h1>One long block</h1><div>${"measured the ice again this year<br>".repeat(400)}</div></article>`,
-  "/home": `<h1>Home page</h1>${text(12)}`,
   "/spa": `<div style="height:100vh;overflow:auto" id="scroller"><article><h1>Inner scroller</h1>${text(12)}</article></div>`
 };
 const pdf = Buffer.from("%PDF-1.1\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n" +
@@ -68,12 +67,12 @@ try {
   const seen = async (path) => (await get("progress"))[keyOf(path)]?.seen.split("1").length - 1 || 0;
   // Writes storage behind the worker's back, so repeat it if the worker saved at the same moment.
   const spend = async (path, secs) => {
-    const total = async () => (await get("db")).articles[keyOf(path)]?.dwellSec ?? (await get("dwell"))[keyOf(path)]?.secs ?? 0;
+    const total = async () => (await get("db")).articles[keyOf(path)].dwellSec;
     do {
       await sw.evaluate(async (k, s) => {
-        const { db, dwell = {} } = await chrome.storage.local.get(["db", "dwell"]);
-        if (db.articles[k]) db.articles[k].dwellSec += s; else dwell[k] = { secs: (dwell[k]?.secs || 0) + s, at: Date.now() };
-        await chrome.storage.local.set({ db, dwell });
+        const { db } = await chrome.storage.local.get("db");
+        db.articles[k].dwellSec += s;
+        await chrome.storage.local.set({ db });
       }, keyOf(path), secs);
       await sleep(500);
     } while (await total() < secs);
@@ -135,15 +134,26 @@ async function saved({ get, until, open, tick, marker, badge, read, seen, spend,
   step("the marker returns on the next visit, and Not read undoes it");
 }
 
-async function unsavedPages({ get, until, open, marker, badge, read, spend, send }) {
+async function unsavedPages({ sw, get, until, open, marker, badge, read, spend, send }) {
   const unsaved = await open("/unsaved");
-  await until("unsaved unread label", async () => /○ Not read yet/.test(await marker(unsaved)));
+  await read(unsaved);
+  await sleep(5500);
+  assert.equal(await marker(unsaved), "");
+  assert.equal(await badge("/unsaved"), "");
+  assert.deepEqual([await get("progress"), await get("dwell")], [{}, {}]);
+  step("a page that isn't saved is not tracked or labelled, even when it looks like an article");
+
+  await sw.evaluate(async () => {
+    const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    chrome.commands.onCommand.dispatch("save-page", t);
+  });
+  await until("label after saving", async () => /○ Not read yet/.test(await marker(unsaved)));
+  await unsaved.evaluate(() => scrollTo(0, 0));
   await spend("/unsaved", 100);
   await read(unsaved);
-  await until("unsaved read", async () => (await get("dwell"))[keyOf("/unsaved")]?.readAt);
-  await until("unsaved marker", async () => /✓ Read on /.test(await marker(unsaved)));
+  await until("read after saving", async () => (await get("db")).articles[keyOf("/unsaved")].status === "read");
+  await until("read marker", async () => /✓ Read on /.test(await marker(unsaved)));
   assert.equal(await badge("/unsaved"), "✓");
-  assert.equal((await get("db")).articles[keyOf("/unsaved")], undefined);
   const box = () => unsaved.evaluate(() => {
     const r = document.querySelector("study-tracker-marker").getBoundingClientRect();
     return { x: r.left, y: r.top, right: r.right, bottom: r.bottom };
@@ -169,20 +179,17 @@ async function unsavedPages({ get, until, open, marker, badge, read, spend, send
   await until("marker off", async () => await marker(unsaved) === "");
   await send("setSettings", { settings: { showMarker: true } });
   await until("marker on", async () => await marker(unsaved));
+  await send("remove", { keys: [keyOf("/unsaved")] });
+  await until("label gone once removed", async () => await marker(unsaved) === "");
   await unsaved.close();
-  step("an unsaved article is marked read without joining the library; the marker can be turned off");
+  step("saving starts tracking at once, removing stops it; the marker can be turned off");
 
 }
 
-async function otherPages({ get, until, open, marker, read, seen, spend }) {
-  const home = await open("/home");
-  await spend("/home", 100);
-  await read(home);
-  await sleep(5500);
-  assert.ok(await seen("/home") >= 32);
-  assert.equal(await marker(home), "");
-  assert.equal((await get("dwell"))[keyOf("/home")].readAt, undefined);
-  await home.close();
+async function otherPages({ get, until, open, read, seen, send }) {
+  await send("import", { data: { articles: {
+    s: { url: site + "/spa", title: "Inner scroller", status: "inbox" }, b: { url: site + "/block", title: "One block", status: "inbox" }
+  } } });
   const spa = await open("/spa");
   await read(spa, "#scroller");
   await until("inner scroller", async () => await seen("/spa") >= 32);
@@ -197,7 +204,7 @@ async function otherPages({ get, until, open, marker, read, seen, spend }) {
   await read(block);
   await until("long block", async () => await seen("/block") >= 32);
   await block.close();
-  step("pages that aren't articles are left alone; text in an inner scroller is followed");
+  step("text in an inner scroller or in one long block is followed");
 
 }
 

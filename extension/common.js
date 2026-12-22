@@ -8,7 +8,7 @@ export const OPEN_CONFIRM_THRESHOLD = 10;
 
 export const DEFAULT_SETTINGS = {
   autoReadMinutes: 2,        // reading time after which a page whose text can't be followed counts as read (0 = never mark anything)
-  showMarker: true,          // show "Read on ..." or "Not read yet" on articles
+  showMarker: true,          // show "Read on ..." or "Not read yet" on saved pages
   notifyRevisit: true        // show a notification when you reopen a page you already saved or read
 };
 
@@ -149,11 +149,11 @@ export function looksRead(secs, settings, progress) {
 }
 
 // Combine with what was seen on earlier visits, so an article can be read in several sittings.
-export function mergeProgress(prev, { words, seen, isArticle }, now) {
+export function mergeProgress(prev, { words, seen }, now) {
   if (!Number.isFinite(words) || !/^[01]{1,100}$/.test(seen)) throw new Error("Invalid progress");
   const old = prev?.seen.length === seen.length ? prev.seen : "";
   return {
-    words: Math.max(words, prev?.words || 0), isArticle: Boolean(isArticle || prev?.isArticle), at: now,
+    words: Math.max(words, prev?.words || 0), at: now,
     seen: [...seen].map((c, i) => (c === "1" || old[i] === "1" ? "1" : "0")).join("")
   };
 }
@@ -165,45 +165,19 @@ export function applyAutoRead(a, settings, now, progress) {
   return true;
 }
 
-// Articles read without being saved are remembered in `dwell` with a `readAt` date.
-export function applyUnsavedRead(entry, settings, now, progress) {
-  if (!entry || entry.readAt || !progress?.isArticle || progress.words < MIN_WORDS) return false;
-  if (!looksRead(entry.secs, settings, progress)) return false;
-  entry.readAt = now;
-  return true;
-}
-
-// Credit reading time. Saved articles carry their own total; pages not saved yet are
-// counted in `dwell` so the time isn't lost if they are saved later.
-export function creditTime(db, dwell, key, secs, now, progress) {
-  const a = Object.hasOwn(db.articles, key) ? db.articles[key] : null;
-  if (!a) {
-    const prev = Object.hasOwn(dwell, key) ? dwell[key] : { secs: 0 };
-    dwell[key] = { ...prev, secs: prev.secs + secs, at: now };
-    return applyUnsavedRead(dwell[key], db.settings, now, progress);
-  }
+// Credit reading time to a saved article.
+export function creditTime(db, key, secs, now, progress) {
+  const a = db.articles[key];
   a.dwellSec += secs;
   return applyAutoRead(a, db.settings, now, progress);
 }
 
-export function pruneDwell(dwell, now, maxAgeMs = 7 * 24 * 3600 * 1000) {
-  for (const [k, v] of Object.entries(dwell)) if (!v.readAt && now - v.at > maxAgeMs) delete dwell[k];
-}
-
-export function addTab(db, dwell, key, tab, topic, now, progress = {}) {
-  const a = db.articles[key] = newArticle(key, { url: tab.url, title: tab.title, topic }, now);
-  if (Object.hasOwn(dwell, key)) {
-    const { secs, readAt } = dwell[key];
-    a.dwellSec = secs;
-    delete dwell[key];
-    if (readAt) Object.assign(a, { status: "read", readAt, autoRead: true });
-    else applyAutoRead(a, db.settings, now, progress[key]);
-  }
-  return a;
+export function addTab(db, key, tab, topic, now) {
+  return db.articles[key] = newArticle(key, { url: tab.url, title: tab.title, topic }, now);
 }
 
 // Merge a set of tabs into the db as one topic.
-export function mergeTabs(db, tabs, dwell, topic, now = Date.now(), progress = {}) {
+export function mergeTabs(db, tabs, topic, now = Date.now()) {
   let added = 0, alreadyKnown = 0, alreadyRead = 0;
   const seen = new Set();
   for (const t of tabs) {
@@ -218,7 +192,7 @@ export function mergeTabs(db, tabs, dwell, topic, now = Date.now(), progress = {
       if (!existing.topics.includes(topic)) { existing.topics.push(topic); existing.updatedAt = now; }
     } else {
       added++;
-      addTab(db, dwell, key, t, topic, now, progress);
+      addTab(db, key, t, topic, now);
     }
   }
   return { added, alreadyKnown, alreadyRead, topic };
