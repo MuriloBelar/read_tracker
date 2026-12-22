@@ -13,7 +13,7 @@ let limit = PAGE;
 let selected = null;   // key of the highlighted article
 let editing = null;    // key of the article whose notes are open
 let bulkTarget = "read";
-const view = { stage: "inbox", topic: null, search: "", site: "", withNotes: false, sort: "added" };
+const view = { stage: "later", topic: null, search: "", site: "", withNotes: false, sort: "added" };
 
 const siteOf = (a) => new URL(a.url).hostname.replace(/^www\./, "");
 
@@ -446,8 +446,6 @@ $("with-notes").checked = view.withNotes;
 $("sort").value = view.sort;
 
 db = await loadDb();
-// Land where there is something to do.
-if (!parsed.hasExplicitStage && !view.topic && !Object.values(db.articles).some((a) => a.status === "inbox")) view.stage = "later";
 render();
 if (selected) rowOf(selected)?.scrollIntoView({ block: "center" });
 addEventListener("pageshow", (e) => { if (e.persisted) reload(); });

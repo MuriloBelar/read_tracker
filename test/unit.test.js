@@ -191,27 +191,24 @@ test("viewToParams and paramsToView round-trip full library state and validate v
   const state = { stage: "later", topic: "Agentic Coding", search: "codex", site: "openai.com", withNotes: true, sort: "title" };
   const params = viewToParams(state, "openai.com/index/codex");
   const parsed = paramsToView(params);
-  assert.deepEqual(parsed, { view: state, selected: "openai.com/index/codex", hasExplicitStage: true });
+  assert.deepEqual(parsed, { view: state, selected: "openai.com/index/codex" });
 
   const defaults = paramsToView(new URLSearchParams());
   assert.deepEqual(defaults, {
-    view: { stage: "inbox", topic: null, search: "", site: "", withNotes: false, sort: "added" },
-    selected: null,
-    hasExplicitStage: false
+    view: { stage: "later", topic: null, search: "", site: "", withNotes: false, sort: "added" },
+    selected: null
   });
 
   const topicOnly = paramsToView(new URLSearchParams("topic=AI&added=3&reopen=123"));
   assert.deepEqual(topicOnly, {
     view: { stage: "all", topic: "AI", search: "", site: "", withNotes: false, sort: "added" },
-    selected: null,
-    hasExplicitStage: false
+    selected: null
   });
 
   const invalid = paramsToView(new URLSearchParams("stage=bogus&sort=bogus&notes=0"));
-  assert.equal(invalid.view.stage, "inbox");
+  assert.equal(invalid.view.stage, "later");
   assert.equal(invalid.view.sort, "added");
   assert.equal(invalid.view.withNotes, false);
-  assert.equal(invalid.hasExplicitStage, false);
   assert.equal(OPEN_CONFIRM_THRESHOLD, 10);
 });
 

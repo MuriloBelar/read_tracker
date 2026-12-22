@@ -375,7 +375,7 @@ export function paramsToView(params) {
   const topic = params.get("topic") || null;
   const rawStage = params.get("stage");
   const validStage = rawStage === "all" || STAGES.includes(rawStage);
-  const stage = validStage ? rawStage : (topic ? "all" : "inbox");
+  const stage = validStage ? rawStage : (topic ? "all" : "later");
   const rawSort = params.get("sort");
   const sort = SORTS_LIST.includes(rawSort) ? rawSort : "added";
   return {
@@ -387,7 +387,6 @@ export function paramsToView(params) {
       withNotes: params.get("notes") === "1",
       sort
     },
-    selected: params.get("sel") || null,
-    hasExplicitStage: validStage
+    selected: params.get("sel") || null
   };
 }
