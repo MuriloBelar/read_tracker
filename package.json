@@ -1,0 +1,14 @@
+{
+  "name": "study-tracker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/unit.test.js",
+    "test:e2e": "node test/e2e.mjs",
+    "test:read": "node test/read.mjs"
+  },
+  "devDependencies": {
+    "@mozilla/readability": "^0.6.0",
+    "puppeteer-core": "^26.3.0"
+  }
+}

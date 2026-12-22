@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Study Tracker</title>
+  <script src="popup-start.js"></script>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="popup-shell">
+    <header class="popup-header">
+      <div class="brand"><img src="icons/icon32.png" width="24" height="24" alt=""><span>Study Tracker</span></div>
+      <a id="open-library" class="button primary" href="library.html" target="_blank">Open library <span aria-hidden="true">↗</span></a>
+    </header>
+    <main id="app" aria-busy="true">
+      <div class="view-body"><p class="status" role="status">Saving…</p></div>
+    </main>
+  </div>
+  <datalist id="topic-names"></datalist>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

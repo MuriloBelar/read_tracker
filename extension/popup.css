@@ -1,0 +1,94 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f5f7fb;
+  --surface: #ffffff;
+  --text: #19263b;
+  --muted: #56657a;
+  --line: #d7dfeb;
+  --hover: #edf2f9;
+  --accent: #244eb4;
+  --on-accent: #ffffff;
+  --success: #22623e;
+  --success-bg: #e7f3eb;
+  --danger: #a52939;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #171d28;
+    --surface: #202938;
+    --text: #eef2fa;
+    --muted: #b0bed1;
+    --line: #414f64;
+    --hover: #2b374b;
+    --accent: #b3caff;
+    --on-accent: #13254b;
+    --success: #9ce0b4;
+    --success-bg: #213e31;
+    --danger: #ffafb6;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+/* Chrome starts the action popup with a small viewport. Give its intrinsic
+   layout room to grow, and use pixel height limits rather than locking it to vh. */
+body { width: 400px; min-width: 320px; max-width: 100vw; margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, sans-serif; }
+button, input { font: inherit; color: inherit; }
+button, .button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 38px; border: 1px solid var(--line); border-radius: 9px; padding: 8px 12px; background: var(--surface); color: var(--text); font-weight: 600; line-height: 1.3; text-decoration: none; cursor: pointer; }
+button:hover, .button:hover { background: var(--hover); }
+.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.primary:hover { background: var(--accent); filter: brightness(.94); }
+button:disabled { opacity: .5; cursor: not-allowed; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.popup-shell { display: flex; flex-direction: column; max-height: 600px; }
+.popup-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; background: var(--surface); border-bottom: 1px solid var(--line); flex: none; }
+.brand { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; }
+.brand img { flex: none; }
+#open-library { flex: none; font-size: 13px; }
+#app { display: flex; flex-direction: column; min-height: 0; }
+.view-body { padding: 20px; overflow-y: auto; min-height: 0; overscroll-behavior: contain; }
+.view-actions { display: grid; gap: 10px; padding: 16px 20px; border-top: 1px solid var(--line); background: var(--surface); flex: none; }
+p { margin: 0; }
+.status { color: var(--success); font-size: 13px; font-weight: 650; margin-bottom: 12px; }
+.status.muted { color: var(--muted); }
+.eyebrow { color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 7px; }
+.article-card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+.page-title { font-size: 18px; font-weight: 650; line-height: 1.4; overflow-wrap: anywhere; margin: 0 0 6px; }
+.page-site { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.read-marker { display: inline-block; border-radius: 6px; background: var(--hover); color: var(--text); padding: 4px 8px; margin-top: 14px; font-size: 12px; font-weight: 600; }
+.read-marker.is-read { color: var(--success); background: var(--success-bg); }
+.field { display: grid; gap: 6px; margin-top: 18px; }
+.field label { font-size: 13px; font-weight: 600; }
+.field input { width: 100%; min-width: 0; min-height: 40px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.hint, .plain { font-size: 12px; color: var(--muted); }
+.plain { font-size: 13px; margin-top: 8px; }
+.main-actions { display: flex; gap: 8px; }
+.main-actions #choose-tabs { flex: 1; }
+.main-actions #remove-btn { flex: none; }
+.danger { color: var(--danger); }
+.details { display: grid; gap: 12px; margin: 16px 0 0; }
+.details > div { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 12px; }
+.details dt { color: var(--muted); font-size: 12px; }
+.details dd { margin: 0; font-size: 13px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.picker-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
+h1 { margin: 0; font-size: 18px; line-height: 1.4; }
+.picker-controls { display: flex; justify-content: space-between; align-items: center; gap: 12px; border-bottom: 1px solid var(--line); padding: 16px 0 10px; }
+.check { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; }
+input[type=checkbox] { width: 16px; height: 16px; margin: 2px 0; accent-color: var(--accent); flex: none; }
+.selection-count { font-size: 12px; color: var(--muted); }
+.tab-list { display: grid; margin-top: 4px; }
+.tab-item { display: flex; align-items: flex-start; gap: 10px; border-bottom: 1px solid var(--line); padding: 12px 4px; cursor: pointer; border-radius: 4px; }
+.tab-item:last-child { border-bottom-color: transparent; }
+.tab-item:hover, .tab-item:has(input:checked) { background: var(--hover); }
+.tab-meta { display: grid; gap: 3px; min-width: 0; }
+.tab-title { font-size: 13px; font-weight: 550; overflow-wrap: anywhere; }
+.tab-site, .tab-saved { font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.tab-saved.is-read { color: var(--success); }
+.picker-actions button { width: 100%; }
+.error { margin: 10px 20px; font-size: 12px; color: var(--danger); overflow-wrap: anywhere; }
+@media (max-width: 360px) {
+  .popup-shell { max-height: 480px; }
+  .popup-header, .view-body, .view-actions { padding: 14px; }
+  .brand { gap: 6px; font-size: 12px; }
+  .brand img { display: none; }
+  #open-library { padding-inline: 10px; }
+}

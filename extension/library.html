@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title>Library · Study Tracker</title>
+  <link rel="icon" href="icons/icon32.png">
+  <link rel="stylesheet" href="library.css">
+</head>
+<body class="library">
+  <aside>
+    <div class="brand"><img src="icons/icon48.png" alt="" width="24" height="24">Study Tracker</div>
+    <nav id="stages" aria-label="Stages"></nav>
+    <h2>Topics</h2>
+    <nav id="topics" aria-label="Topics"></nav>
+    <div class="side-foot">
+      <button id="open-settings">Settings and export</button>
+      <button id="open-shortcuts" aria-label="Keyboard shortcuts">Shortcuts (?)</button>
+    </div>
+  </aside>
+  <main>
+    <header>
+      <input id="search" type="search" placeholder="Search titles, notes, topics, links  ( / )" aria-label="Search">
+      <select id="site" aria-label="Site"></select>
+      <label class="check"><input id="with-notes" type="checkbox"> With notes</label>
+      <select id="sort" aria-label="Sort">
+        <option value="added">Newest added</option>
+        <option value="added-asc">Oldest added</option>
+        <option value="read">Recently read</option>
+        <option value="time">Most reading time</option>
+        <option value="title">Title</option>
+      </select>
+    </header>
+    <div id="heading"></div>
+    <div id="list"></div>
+  </main>
+  <dialog id="settings" aria-labelledby="settings-title">
+    <h2 id="settings-title">Settings</h2>
+    <p>Articles are marked as read once you have gone through most of the text at a plausible reading pace.</p>
+    <label>For PDFs and very short pages, mark as read after <input id="set-minutes" type="number" min="0" max="120" step="0.5"> minutes (0 = never mark anything automatically)</label>
+    <label class="check"><input id="set-marker" type="checkbox"> Show “Read” or “Not read yet” on every article</label>
+    <label class="check"><input id="set-notify" type="checkbox"> Notify me when I reopen a saved or read page</label>
+    <h2>Your data</h2>
+    <div class="buttons">
+      <button id="export-json">Export JSON</button>
+      <button id="export-csv">Export CSV</button>
+      <button id="import">Import JSON</button>
+      <input id="import-file" type="file" accept=".json,application/json" hidden>
+    </div>
+    <form method="dialog"><button class="primary">Done</button></form>
+  </dialog>
+  <dialog id="confirm" aria-labelledby="confirm-title">
+    <h2 id="confirm-title"></h2>
+    <p id="confirm-body"></p>
+    <form method="dialog" class="dialog-actions">
+      <button value="cancel">Cancel</button>
+      <button id="confirm-ok" class="primary" value="ok"></button>
+    </form>
+  </dialog>
+  <dialog id="shortcuts" aria-labelledby="shortcuts-title">
+    <h2 id="shortcuts-title">Keyboard shortcuts</h2>
+    <dl class="shortcut-list">
+      <div><dt><kbd>J</kbd> <kbd>K</kbd></dt><dd>Move selection down / up</dd></div>
+      <div><dt><kbd>O</kbd></dt><dd>Open selected article</dd></div>
+      <div><dt><kbd>V</kbd></dt><dd>Open in reading view</dd></div>
+      <div><dt><kbd>I</kbd> <kbd>L</kbd> <kbd>R</kbd> <kbd>X</kbd></dt><dd>Move to Inbox / Later / Read / Skipped</dd></div>
+      <div><dt><kbd>N</kbd></dt><dd>Edit notes</dd></div>
+      <div><dt><kbd>/</kbd></dt><dd>Focus search</dd></div>
+      <div><dt><kbd>Z</kbd></dt><dd>Undo last action</dd></div>
+      <div><dt><kbd>?</kbd></dt><dd>Show or hide shortcuts</dd></div>
+    </dl>
+    <form method="dialog"><button class="primary">Done</button></form>
+  </dialog>
+  <datalist id="topic-names"></datalist>
+  <div id="toast" role="status" hidden></div>
+  <script type="module" src="library.js"></script>
+</body>
+</html>

@@ -1,0 +1,49 @@
+{
+  "manifest_version": 3,
+  "name": "Study Tracker",
+  "version": "1.0.0",
+  "minimum_chrome_version": "120",
+  "description": "Save articles and pages to read later, track what you actually read, keep notes, and get warned when you reopen something you already read.",
+  "permissions": ["tabs", "storage", "unlimitedStorage", "contextMenus", "notifications", "idle", "alarms", "scripting"],
+  "host_permissions": ["http://*/*", "https://*/*"],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    { "matches": ["http://*/*", "https://*/*"], "js": ["content.js"], "run_at": "document_idle" }
+  ],
+  "action": {
+    "default_title": "Study Tracker: click to save this page",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": { "default": "Alt+Shift+A" }
+    },
+    "save-page": {
+      "suggested_key": { "default": "Alt+Shift+S" },
+      "description": "Save the current page"
+    },
+    "mark-read": {
+      "suggested_key": { "default": "Alt+Shift+R" },
+      "description": "Mark the current page as read"
+    },
+    "open-library": {
+      "suggested_key": { "default": "Alt+Shift+L" },
+      "description": "Open the library"
+    }
+  }
+}
