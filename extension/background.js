@@ -1,6 +1,6 @@
 import {
-  DEFAULT_SETTINGS, SINGLE_TOPIC, STAGE_LABELS, STAGES, addTab, applyAutoRead, chooseTopic, creditTime, doiKey, ensureTopic,
-  fmtDate, fmtDuration, importDb, loadDb, mergeProgress, mergeTabs, newArticle, normalizeUrl, pruneTopics,
+  DEFAULT_SETTINGS, SINGLE_TOPIC, STAGE_LABELS, STAGES, addTab, chooseTopic, doiKey, ensureTopic,
+  fmtDate, fmtDuration, importDb, loadDb, mergeTabs, newArticle, normalizeUrl, openUrl, pruneTopics,
   renameTopic, resolveKey, saveDb, setStage
 } from "./common.js";
 import { SEED_TOPIC, SEED_ARTICLES } from "./seed.js";
@@ -48,7 +48,7 @@ on(chrome.runtime.onInstalled, async (details) => {
   item("mark-read", "Mark this page as read");
   item("mark-later", "Read this page later");
   item("open-library", "Open library");
-  await chrome.storage.local.remove("dwell"); // older versions also kept time spent on pages that weren't saved
+  await chrome.storage.local.remove(["dwell", "progress"]); // left over from older versions
   // Chrome adds content.js only to pages opened from now on; add it to the ones already open.
   for (const t of await chrome.tabs.query({ url: ["http://*/*", "https://*/*"] })) {
     chrome.scripting.executeScript({ target: { tabId: t.id }, files: ["content.js"] }).catch(() => {});
@@ -65,45 +65,22 @@ on(chrome.runtime.onInstalled, async (details) => {
   await saveDb(db);
 });
 
-// ---------- reading progress (which parts of the text were on screen, see content.js) ----------
-const PROGRESS_MAX_AGE = 180 * 24 * 3600 * 1000;
-const getLocal = async (name) => (await chrome.storage.local.get(name))[name] || {};
-
-// Only saved articles are followed. Everything about other pages is ignored.
-async function recordProgress(msg) {
-  const db = await loadDb();
-  const a = articleForUrl(db, msg.url);
-  if (!a || a.status === "read" || a.status === "skipped") return;
-  const progress = await getLocal("progress");
-  const now = Date.now();
-  const p = progress[a.key] = mergeProgress(progress[a.key], msg, now);
-  const read = applyAutoRead(a, db.settings, now, p);
-  if (read) delete progress[a.key];
-  for (const [k, v] of Object.entries(progress)) {
-    if (now - v.at > PROGRESS_MAX_AGE || !Object.hasOwn(db.articles, k)) delete progress[k];
-  }
-  await chrome.storage.local.set({ progress });
-  if (read) await saveDb(db);
-}
-
 async function markPage({ url }, stage) {
   const db = await loadDb();
   const a = articleForUrl(db, url);
   if (!a) return;
-  const progress = await getLocal("progress");
-  delete progress[a.key];
-  await chrome.storage.local.set({ progress });
   setStage(a, stage, Date.now());
   await saveDb(db);
 }
 
-// Tells content.js whether to follow the page, and which label to show on it.
+// ---------- read / not read label ----------
+// Tells content.js which label to show on the page, if any.
 function pageState(db, url) {
   const a = articleForUrl(db, url);
-  if (!a) return { tracked: false, mark: null };
+  if (!a) return { mark: null };
   const read = a.status === "read";
   const text = !read ? "Not read yet" : a.readAt ? `Read on ${fmtDate(a.readAt)}` : "Already read";
-  return { tracked: true, mark: db.settings.showMarker ? { read, text } : null };
+  return { mark: db.settings.showMarker ? { read, text } : null };
 }
 
 // ---------- reading time (tab visible, window focused, not idle) ----------
@@ -120,11 +97,7 @@ async function flushActive() {
   const db = await loadDb();
   const a = articleForUrl(db, active.url);
   if (!a) return;
-  const progress = await getLocal("progress");
-  if (creditTime(db, a.key, secs, Date.now(), progress[a.key])) {
-    delete progress[a.key];
-    await chrome.storage.local.set({ progress });
-  }
+  a.dwellSec += secs;
   await saveDb(db);
 }
 
@@ -379,16 +352,16 @@ const EDITS = {
   setStage(db, { keys, stage }) {
     const items = pick(db, keys);
     const movedAt = Date.now();
-    const before = items.map(({ key, status, readAt, autoRead, dwellBase, updatedAt }) =>
-      ({ key, status, readAt, autoRead, dwellBase, updatedAt, movedAt }));
+    const before = items.map(({ key, status, readAt, autoRead, updatedAt }) =>
+      ({ key, status, readAt, autoRead, updatedAt, movedAt }));
     for (const a of items) setStage(a, stage, movedAt);
     return before;
   },
   restoreStage(db, { articles }) {
-    for (const { key, status, readAt, autoRead, dwellBase, updatedAt, movedAt } of articles) {
+    for (const { key, status, readAt, autoRead, updatedAt, movedAt } of articles) {
       if (!Object.hasOwn(db.articles, key)) continue;
       const article = db.articles[key];
-      Object.assign(article, { status, readAt, autoRead, dwellBase });
+      Object.assign(article, { status, readAt, autoRead });
       if (article.updatedAt === movedAt) article.updatedAt = updatedAt;
     }
   },
@@ -444,12 +417,12 @@ async function openArticles({ keys, newWindow, active = true }, sender) {
   const items = pick(await loadDb(), keys);
   if (!items.length) return;
   if (newWindow) {
-    const win = await chrome.windows.create({ url: items.map((a) => a.url), focused: true });
+    const win = await chrome.windows.create({ url: items.map(openUrl), focused: true });
     await setNotified(Object.fromEntries(win.tabs.map((t, i) => [t.id, items[i]?.key])));
     return;
   }
   const [a] = items;
-  const tab = await chrome.tabs.create({ url: a.url, active, windowId: sender.tab?.windowId, openerTabId: sender.tab?.id });
+  const tab = await chrome.tabs.create({ url: openUrl(a), active, windowId: sender.tab?.windowId, openerTabId: sender.tab?.id });
   // Opening a saved article from the list needs no "already saved" message; a read one still warns.
   if (a.status !== "read") await setNotified({ [tab.id]: a.key });
 }
@@ -470,7 +443,6 @@ async function reopenTabs({ id }, sender) {
 }
 
 async function handle(msg, sender, currentTab) {
-  if (msg.type === "progress") return recordProgress(msg);
   if (msg.type === "pageMark") return pageState(await loadDb(), msg.url);
   if (msg.type === "markRead") return markPage(msg, "read");
   if (msg.type === "markUnread") return markPage(msg, "later");

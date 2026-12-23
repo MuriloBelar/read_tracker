@@ -1,5 +1,5 @@
 /* global Readability */
-import { STAGE_LABELS, loadDb } from "./common.js";
+import { STAGE_LABELS, loadDb, openUrl } from "./common.js";
 import { STAGE_KEYS, el, isTyping, notesBox, send, stageButtons, toast, undoLast } from "./ui.js";
 import { sanitize } from "./sanitize.js";
 
@@ -57,7 +57,7 @@ async function show(a) {
     $("content").replaceChildren(sanitize(parsed.content, page.url));
   } catch (e) {
     const reason = e instanceof TypeError ? "The page couldn't be loaded." : e.message;
-    $("content").replaceChildren(el("p", {}, reason + " "), el("p", {}, el("a", { href: a.url }, "Open the original")));
+    $("content").replaceChildren(el("p", {}, reason + " "), el("p", {}, el("a", { href: openUrl(a) }, "Open the original")));
   }
 }
 
@@ -80,7 +80,7 @@ await refresh();
 if (article) {
   document.title = article.title;
   $("title").textContent = article.title;
-  $("original").href = article.url;
+  $("original").href = openUrl(article);
   $("notes").append(notesBox(article));
   await show(article);
 } else {

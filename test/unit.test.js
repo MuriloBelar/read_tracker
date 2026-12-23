@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  DEFAULT_SETTINGS, OPEN_CONFIRM_THRESHOLD, applyAutoRead, chooseTopic, creditTime, emptyDb, importDb, inferTopicName, looksRead, mergeProgress, mergeTabs,
-  normalizeUrl, paramsToView, renameTopic, resolveKey, setStage, toCsv, viewToParams
+  DEFAULT_SETTINGS, OPEN_CONFIRM_THRESHOLD, chooseTopic, emptyDb, importDb, inferTopicName, mergeTabs,
+  normalizeUrl, openUrl, paramsToView, renameTopic, resolveKey, setStage, toCsv, viewToParams
 } from "../extension/common.js";
 import { SEED_ARTICLES } from "../extension/seed.js";
 
@@ -14,6 +14,17 @@ const same = (...urls) => {
   for (const k of keys) assert.equal(k, keys[0]);
   return keys[0];
 };
+
+test("arXiv papers open as PDF, other articles at their own address", () => {
+  const open = (url) => openUrl({ key: normalizeUrl(url), url });
+  assert.equal(open("https://arxiv.org/abs/2604.20779"), "https://arxiv.org/pdf/2604.20779");
+  assert.equal(open("https://arxiv.org/abs/2604.20779v2?context=cs"), "https://arxiv.org/pdf/2604.20779v2");
+  assert.equal(open("https://arxiv.org/pdf/2604.20779v3.pdf"), "https://arxiv.org/pdf/2604.20779v3");
+  assert.equal(open("https://arxiv.org/html/2604.20779v1#S3"), "https://arxiv.org/pdf/2604.20779v1");
+  assert.equal(open("https://doi.org/10.48550/arXiv.2604.20779"), "https://arxiv.org/pdf/2604.20779");
+  assert.equal(open("https://arxiv.org/abs/cs/0112017"), "https://arxiv.org/pdf/cs/0112017");
+  assert.equal(open("https://example.com/a?x=1"), "https://example.com/a?x=1");
+});
 
 test("arXiv variants are one paper", () => {
   assert.equal(same(
@@ -78,46 +89,14 @@ test("a newly saved page starts unread with no reading time", () => {
   assert.deepEqual([a.status, a.dwellSec, a.readAt], ["inbox", 0, null]);
 });
 
-test("auto-read at the threshold, from Inbox and Later only", () => {
+test("only setStage marks an article read, and moving it back clears the date", () => {
   const db = emptyDb();
   mergeTabs(db, [tab("https://a.com/1")], "T", NOW);
   const a = db.articles["a.com/1"];
-  setStage(a, "later", NOW);
-  assert.equal(creditTime(db, a.key, 119, NOW), false);
-  assert.equal(creditTime(db, a.key, 1, NOW + 5), true);
-  assert.deepEqual([a.status, a.readAt, a.autoRead], ["read", NOW + 5, true]);
-
-  // sent back by hand: needs another full threshold
+  setStage(a, "read", NOW + 5);
+  assert.deepEqual([a.status, a.readAt], ["read", NOW + 5]);
   setStage(a, "later", NOW + 6);
-  assert.equal(a.readAt, null);
-  assert.equal(creditTime(db, a.key, 100, NOW), false);
-  assert.equal(creditTime(db, a.key, 20, NOW), true);
-
-  setStage(a, "skipped", NOW);
-  assert.equal(creditTime(db, a.key, 999, NOW), false);
-  setStage(a, "inbox", NOW);
-  a.dwellSec += 999;
-  assert.equal(applyAutoRead(a, { autoReadMinutes: 0 }, NOW), false);
-});
-
-test("an article counts as read by coverage and pace, not by time alone", () => {
-  const s = DEFAULT_SETTINGS;
-  const p = (seen, words = 2300) => ({ words, seen: "1".repeat(seen) + "0".repeat(40 - seen) }); // 10 minutes
-  assert.equal(looksRead(300, s, p(20)), false); // half the text
-  assert.equal(looksRead(100, s, p(40)), false); // skimmed too fast
-  assert.equal(looksRead(200, s, p(32)), true);
-  assert.equal(looksRead(600, s, p(0)), true);   // full reading time, e.g. in the PDF
-  assert.equal(looksRead(60, s, p(40, 100)), false); // too short to judge: minutes setting
-  assert.equal(looksRead(120, s, p(0, 100)), true);
-  assert.equal(looksRead(9999, { autoReadMinutes: 0 }, p(40)), false);
-});
-
-test("progress adds up over visits", () => {
-  const first = mergeProgress(undefined, { words: 900, seen: "1100" }, NOW);
-  assert.deepEqual(mergeProgress(first, { words: 800, seen: "0010" }, NOW + 1),
-    { words: 900, seen: "1110", at: NOW + 1 });
-  assert.equal(mergeProgress(first, { words: 900, seen: "00001" }, NOW).seen, "00001");
-  assert.throws(() => mergeProgress(undefined, { words: 1, seen: "x" }, NOW));
+  assert.deepEqual([a.status, a.readAt], ["later", null]);
 });
 
 test("topic names come from what the titles share", () => {

@@ -316,27 +316,27 @@ try {
   step("Choose tabs to save leaves unticked tabs alone; Save N keeps open; Save N and close tabs closes only ticked tabs");
   if (SHOTS) await lib.screenshot({ path: SHOTS + "/topic.png" });
 
-  // reading time -> auto-read
+  // reading time never marks a page read
   await sw.evaluate(() => chrome.runtime.id);
   const libEval = (type, payload) => lib.evaluate((m) => chrome.runtime.sendMessage(m), { type, ...payload });
-  await libEval("setSettings", { settings: { autoReadMinutes: 0.05 } });
-  // most of the usual reading time was already spent on an earlier visit
+  // far more time than the article needs
   await sw.evaluate(async (k) => {
     const { db: d } = await chrome.storage.local.get("db");
-    d.articles[k].dwellSec = 80;
+    d.articles[k].dwellSec = 9000;
     await chrome.storage.local.set({ db: d });
   }, keyOf("/a"));
   const a = await open("/a");
   assert.equal(await until("saved badge", () => badge("/a")), "•");
   await new Promise((r) => setTimeout(r, 3500));
   await sw.evaluate(() => chrome.alarms.onAlarm.dispatch({ name: "tick" }));
-  await until("auto-read", async () => (await db()).articles[keyOf("/a")].status === "read");
-  assert.equal((await db()).articles[keyOf("/a")].autoRead, true);
+  await until("time counted", async () => (await db()).articles[keyOf("/a")].dwellSec > 9000);
+  assert.equal((await db()).articles[keyOf("/a")].status, "inbox");
+  await a.evaluate(() => document.querySelector("study-tracker-marker").shadowRoot.querySelector("button").click());
+  await until("marked read", async () => (await db()).articles[keyOf("/a")].status === "read");
   await until("read badge", async () => await badge("/a") === "✓");
   assert.equal((await db()).articles[keyOf("/b")].status, "inbox");
-  step("reading past the threshold marks the page read and shows ✓");
+  step("reading time alone leaves the page unread; marking it read shows ✓");
   await a.close();
-  await libEval("setSettings", { settings: { autoReadMinutes: 2 } });
 
   const session = await lib.createCDPSession();
   const pagehideCount = async () => (await session.send("Runtime.evaluate", {
@@ -803,20 +803,6 @@ try {
   await until("whole library restored", async () => Object.keys((await db()).articles).length === 53);
   step("bulk delete confirms with count, respects filters, warns for whole library, and restores on Undo");
 
-  if (process.env.SLOW) {
-    const d = await open("/d");
-    await sw.evaluate(async () => {
-      const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-      chrome.commands.onCommand.dispatch("save-page", t);
-    });
-    const start = Date.now();
-    while ((await db()).articles[keyOf("/d")]?.status !== "read") {
-      assert.ok(Date.now() - start < 170000, "not auto-read in time");
-      await new Promise((r) => setTimeout(r, 1000));
-    }
-    step(`default 2-minute threshold: marked read after ${Math.round((Date.now() - start) / 1000)} s`);
-    await d.close();
-  }
   assert.deepEqual(errors, []);
   console.log("All browser checks passed");
 } finally {

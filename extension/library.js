@@ -1,5 +1,5 @@
 import {
-  OPEN_CONFIRM_THRESHOLD, STAGES, STAGE_LABELS, fmtDate, fmtDuration, loadDb, paramsToView, toCsv, viewToParams
+  OPEN_CONFIRM_THRESHOLD, STAGES, STAGE_LABELS, fmtDate, fmtDuration, loadDb, openUrl, paramsToView, toCsv, viewToParams
 } from "./common.js";
 import { STAGE_KEYS, el, isTyping, notesBox, send, stageButtons, toast, undoLast } from "./ui.js";
 
@@ -245,7 +245,7 @@ function row(a) {
   if (a.dwellSec >= 1) meta.push(fmtDuration(a.dwellSec) + " reading");
   return el("article", { className: "row" + (a.key === selected ? " selected" : ""), "data-key": a.key, onclick: () => select(a.key) },
     el("div", { className: "top" },
-      el("a", { className: "title", href: a.url, onclick: openIt, onauxclick: (e) => { if (e.button === 1) openIt(e); } }, a.title),
+      el("a", { className: "title", href: openUrl(a), onclick: openIt, onauxclick: (e) => { if (e.button === 1) openIt(e); } }, a.title),
       stageButtons(a, (s) => move(a, s))),
     el("div", { className: "meta" }, meta.join(" · ")),
     a.summary && el("p", { className: "summary", title: a.summary }, a.summary),
@@ -376,7 +376,6 @@ $("open-shortcuts").addEventListener("click", () => $("shortcuts").showModal());
 
 // ---------- settings, export, import ----------
 $("open-settings").addEventListener("click", () => {
-  $("set-minutes").value = db.settings.autoReadMinutes;
   $("set-marker").checked = db.settings.showMarker;
   $("set-notify").checked = db.settings.notifyRevisit;
   $("settings").showModal();
@@ -384,12 +383,6 @@ $("open-settings").addEventListener("click", () => {
 const setting = (id, read) => $(id).addEventListener("change", async (e) => {
   await send("setSettings", { settings: read(e.target) });
   db = await loadDb();
-});
-setting("set-minutes", (i) => {
-  const n = i.valueAsNumber;
-  const autoReadMinutes = Number.isFinite(n) ? Math.max(0, n) : db.settings.autoReadMinutes;
-  i.value = autoReadMinutes;
-  return { autoReadMinutes };
 });
 setting("set-marker", (i) => ({ showMarker: i.checked }));
 setting("set-notify", (i) => ({ notifyRevisit: i.checked }));

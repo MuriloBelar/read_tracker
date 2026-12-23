@@ -7,7 +7,6 @@ export const SORTS_LIST = ["added", "added-asc", "read", "time", "title"];
 export const OPEN_CONFIRM_THRESHOLD = 10;
 
 export const DEFAULT_SETTINGS = {
-  autoReadMinutes: 2,        // reading time after which a page whose text can't be followed counts as read (0 = never mark anything)
   showMarker: true,          // show "Read on ..." or "Not read yet" on saved pages
   notifyRevisit: true        // show a notification when you reopen a page you already saved or read
 };
@@ -83,6 +82,13 @@ export function resolveKey(db, url) {
   return Object.hasOwn(db.aliases, key) ? db.aliases[key] : key;
 }
 
+// The address to open for an article: arXiv papers go straight to the PDF, in the saved version if there is one.
+export function openUrl({ key, url }) {
+  if (!key.startsWith("arxiv:")) return url;
+  const version = url.match(/\dv\d+(?=(?:\.pdf)?\/?(?:[?#]|$))/i)?.[0].slice(1) || "";
+  return "https://arxiv.org/pdf/" + key.slice(6) + version;
+}
+
 // ---------- storage ----------
 
 export function emptyDb() {
@@ -106,9 +112,8 @@ export function newArticle(key, { url, title, topic, stage = "inbox", summary = 
   return {
     key, url, title: title || url, topics: topic ? [topic] : [], status: stage,
     notes: "", summary, addedAt: now, updatedAt: now,
-    readAt: stage === "read" ? now : null, autoRead: false,
-    dwellSec: 0,
-    dwellBase: 0 // reading time already spent when the stage was last set by hand
+    readAt: stage === "read" ? now : null, autoRead: false, // true only on articles an older version marked by itself
+    dwellSec: 0
   };
 }
 
@@ -128,48 +133,7 @@ export function setStage(a, stage, now) {
   a.status = stage;
   a.readAt = stage === "read" ? now : null;
   a.autoRead = false;
-  a.dwellBase = a.dwellSec; // otherwise "back to Later" would be auto-read again at once
   a.updatedAt = now;
-}
-
-const WORDS_PER_MIN = 230;
-const MIN_WORDS = 300;     // less text than this is an abstract, a video page or an app: only time counts
-const MIN_COVERAGE = 0.8;  // share of the text that must have been on screen
-const MIN_PACE = 1 / 3;    // share of the usual reading time that must have been spent
-
-// `progress` is what content.js measured: {words, seen}, where `seen` has one 0/1 per equal part of the text.
-export function looksRead(secs, settings, progress) {
-  const threshold = (settings.autoReadMinutes || 0) * 60;
-  if (threshold <= 0) return false;
-  if (!progress || progress.words < MIN_WORDS) return secs >= threshold;
-  const usual = progress.words / WORDS_PER_MIN * 60;
-  const coverage = progress.seen.split("1").length - 1;
-  if (coverage >= progress.seen.length * MIN_COVERAGE && secs >= usual * MIN_PACE) return true;
-  return secs >= Math.max(threshold, usual); // e.g. looked at the web version, then read the PDF
-}
-
-// Combine with what was seen on earlier visits, so an article can be read in several sittings.
-export function mergeProgress(prev, { words, seen }, now) {
-  if (!Number.isFinite(words) || !/^[01]{1,100}$/.test(seen)) throw new Error("Invalid progress");
-  const old = prev?.seen.length === seen.length ? prev.seen : "";
-  return {
-    words: Math.max(words, prev?.words || 0), at: now,
-    seen: [...seen].map((c, i) => (c === "1" || old[i] === "1" ? "1" : "0")).join("")
-  };
-}
-
-export function applyAutoRead(a, settings, now, progress) {
-  if (a.status !== "inbox" && a.status !== "later") return false;
-  if (!looksRead(a.dwellSec - (a.dwellBase || 0), settings, progress)) return false;
-  a.status = "read"; a.readAt = now; a.autoRead = true; a.updatedAt = now;
-  return true;
-}
-
-// Credit reading time to a saved article.
-export function creditTime(db, key, secs, now, progress) {
-  const a = db.articles[key];
-  a.dwellSec += secs;
-  return applyAutoRead(a, db.settings, now, progress);
 }
 
 export function addTab(db, key, tab, topic, now) {
@@ -328,7 +292,7 @@ export function importDb(db, data, now = Date.now()) {
       topics: [...new Set((Array.isArray(raw.topics) ? raw.topics : []).filter((t) => typeof t === "string" && t.trim()))],
       notes: str(raw.notes), addedAt: num(raw.addedAt) || now, updatedAt: num(raw.updatedAt) || now,
       readAt: status === "read" ? num(raw.readAt) || null : null, autoRead: raw.autoRead === true,
-      dwellSec: num(raw.dwellSec), dwellBase: num(raw.dwellBase)
+      dwellSec: num(raw.dwellSec)
     };
     for (const t of inc.topics) ensureTopic(db, t, num(data.topics?.[t]?.createdAt) || now);
     const cur = Object.hasOwn(db.articles, key) ? db.articles[key] : null;
