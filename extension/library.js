@@ -228,14 +228,24 @@ function renderHeading(all) {
       }
     }
   });
+  const deleteCol = el("button", {
+    id: "delete-collection",
+    onclick: async () => {
+      const prev = await send("deleteTopic", { topic });
+      view.topic = null;
+      await reload();
+      if (prev) toast(`Deleted "${topic}"`, () => edit("restoreTopic", prev));
+    }
+  }, "Delete collection");
   $("heading").replaceChildren(
     name,
     el("span", { className: "progress" }, `${readCount} of ${items.length} read`),
     el("div", { className: "buttons" },
-      el("button", { onclick: () => openList(items) }, `Open all ${items.length}`),
+      items.length > 0 && el("button", { onclick: () => openList(items) }, `Open all ${items.length}`),
       unread.length > 0 && unread.length < items.length && el("button", { onclick: () => openList(unread) }, `Open ${unread.length} unread`),
       bulk,
-      del));
+      del,
+      deleteCol));
 }
 
 function row(a) {
@@ -280,7 +290,7 @@ const openArticle = (a, active = true) => send("open", { keys: [a.key], active }
 // down; otherwise the click that leaves a field would land on a button that no longer exists.
 let pointerDown = false, redrawPending = false;
 function redraw() {
-  redrawPending = pointerDown || !!document.activeElement?.matches("#list input, #list textarea, #heading input");
+  redrawPending = pointerDown || !!document.activeElement?.matches("#list input, #list textarea, #heading input, #new-collection-form input");
   if (!redrawPending) render();
 }
 const settle = () => setTimeout(() => { if (redrawPending) redraw(); });
@@ -373,6 +383,29 @@ $("sort").addEventListener("change", (e) => go({ sort: e.target.value }));
 $("with-notes").addEventListener("change", (e) => go({ withNotes: e.target.checked }));
 
 $("open-shortcuts").addEventListener("click", () => $("shortcuts").showModal());
+
+// ---------- sidebar collection creation ----------
+$("new-collection-btn").addEventListener("click", () => {
+  const form = $("new-collection-form");
+  form.hidden = !form.hidden;
+  if (!form.hidden) $("new-collection-name").focus();
+});
+$("new-collection-name").addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    $("new-collection-name").value = "";
+    $("new-collection-form").hidden = true;
+  }
+});
+$("new-collection-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const name = $("new-collection-name").value.trim();
+  if (!name) return;
+  const created = await send("createTopic", { topic: name });
+  $("new-collection-name").value = "";
+  $("new-collection-form").hidden = true;
+  await reload();
+  if (created) go({ topic: created, stage: "all" });
+});
 
 // ---------- settings, export, import ----------
 $("open-settings").addEventListener("click", () => {

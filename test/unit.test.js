@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  DEFAULT_SETTINGS, OPEN_CONFIRM_THRESHOLD, chooseTopic, emptyDb, importDb, inferTopicName, mergeTabs,
-  normalizeUrl, openUrl, paramsToView, renameTopic, resolveKey, setStage, toCsv, viewToParams
+  DEFAULT_SETTINGS, OPEN_CONFIRM_THRESHOLD, chooseTopic, createTopic, deleteTopic, emptyDb, importDb,
+  inferTopicName, mergeTabs, normalizeUrl, openUrl, paramsToView, pruneTopics, renameTopic, resolveKey,
+  setStage, toCsv, viewToParams
 } from "../extension/common.js";
 import { SEED_ARTICLES } from "../extension/seed.js";
 
@@ -201,4 +202,66 @@ test("closeAfterSave is removed from defaults, and old exports with it still imp
   };
   assert.deepEqual(importDb(db, oldExport, NOW), { added: 1, updated: 0, invalid: 0 });
   assert.equal(db.articles["a.com/1"].title, "Old");
+});
+
+test("createTopic creates a persistent collection that survives pruneTopics", () => {
+  const db = emptyDb();
+  assert.equal(createTopic(db, "   ", NOW), null);
+  assert.equal(createTopic(db, "  Reading List  ", NOW), "Reading List");
+  assert.equal(db.topics["Reading List"].persistent, true);
+  assert.equal(db.topics["Reading List"].createdAt, NOW);
+
+  mergeTabs(db, [tab("https://a.com/1")], "Temp", NOW + 1);
+  delete db.articles["a.com/1"];
+  pruneTopics(db);
+  assert.equal("Temp" in db.topics, false);
+  assert.equal("Reading List" in db.topics, true);
+});
+
+test("renameTopic preserves persistent flag on rename and merge", () => {
+  const db = emptyDb();
+  createTopic(db, "ColA", NOW);
+  renameTopic(db, "ColA", "ColB", NOW + 1);
+  assert.equal("ColA" in db.topics, false);
+  assert.equal(db.topics.ColB.persistent, true);
+
+  mergeTabs(db, [tab("https://a.com/1")], "Existing", NOW + 2);
+  assert.equal(db.topics.Existing.persistent, undefined);
+  renameTopic(db, "ColB", "Existing", NOW + 3);
+  assert.equal("ColB" in db.topics, false);
+  assert.equal(db.topics.Existing.persistent, true);
+});
+
+test("deleteTopic removes topic from db.topics and articles and returns undo info", () => {
+  const db = emptyDb();
+  assert.equal(deleteTopic(db, "Missing", NOW), null);
+  createTopic(db, "Col", NOW);
+  mergeTabs(db, [tab("https://a.com/1"), tab("https://a.com/2")], "Col", NOW + 1);
+  mergeTabs(db, [tab("https://a.com/1")], "Other", NOW + 2);
+
+  const deleted = deleteTopic(db, "Col", NOW + 10);
+  assert.deepEqual(deleted, {
+    topic: { name: "Col", createdAt: NOW, persistent: true },
+    keys: ["a.com/1", "a.com/2"]
+  });
+  assert.equal("Col" in db.topics, false);
+  assert.deepEqual(db.articles["a.com/1"].topics, ["Other"]);
+  assert.deepEqual(db.articles["a.com/2"].topics, []);
+  assert.equal(db.articles["a.com/1"].updatedAt, NOW + 10);
+  assert.equal(db.articles["a.com/2"].updatedAt, NOW + 10);
+});
+
+test("importDb round-trips empty persistent collections", () => {
+  const db = emptyDb();
+  createTopic(db, "Empty Collection", NOW);
+  mergeTabs(db, [tab("https://a.com/1")], "AI", NOW + 1);
+  const exported = JSON.parse(JSON.stringify(db));
+  exported.topics.Transient = { name: "Transient", createdAt: NOW + 2 };
+
+  const fresh = emptyDb();
+  assert.deepEqual(importDb(fresh, exported, NOW + 10), { added: 1, updated: 0, invalid: 0 });
+  assert.deepEqual(fresh.topics["Empty Collection"], { name: "Empty Collection", createdAt: NOW, persistent: true });
+  assert.equal("Transient" in fresh.topics, false);
+  pruneTopics(fresh);
+  assert.equal("Empty Collection" in fresh.topics, true);
 });

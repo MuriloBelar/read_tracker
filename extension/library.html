@@ -11,7 +11,14 @@
   <aside>
     <div class="brand"><img src="icons/icon48.png" alt="" width="24" height="24">Study Tracker</div>
     <nav id="stages" aria-label="Stages"></nav>
-    <h2>Topics</h2>
+    <div class="side-head">
+      <h2>Topics</h2>
+      <button id="new-collection-btn" class="side-add" title="Create a new collection">+ Collection</button>
+    </div>
+    <form id="new-collection-form" class="side-create" hidden>
+      <input id="new-collection-name" placeholder="Collection name" aria-label="Collection name">
+      <button type="submit" class="primary">Add</button>
+    </form>
     <nav id="topics" aria-label="Topics"></nav>
     <div class="side-foot">
       <button id="open-settings">Settings and export</button>

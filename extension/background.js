@@ -1,7 +1,7 @@
 import {
-  DEFAULT_SETTINGS, SINGLE_TOPIC, STAGE_LABELS, STAGES, addTab, chooseTopic, doiKey, ensureTopic,
-  fmtDate, fmtDuration, importDb, loadDb, mergeTabs, newArticle, normalizeUrl, openUrl, pruneTopics,
-  renameTopic, resolveKey, saveDb, setStage
+  DEFAULT_SETTINGS, SINGLE_TOPIC, STAGE_LABELS, STAGES, addTab, chooseTopic, createTopic, deleteTopic,
+  doiKey, ensureTopic, fmtDate, fmtDuration, importDb, loadDb, mergeTabs, newArticle, normalizeUrl,
+  openUrl, pruneTopics, renameTopic, resolveKey, saveDb, setStage
 } from "./common.js";
 import { SEED_TOPIC, SEED_ARTICLES } from "./seed.js";
 
@@ -395,6 +395,19 @@ const EDITS = {
     pruneTopics(db);
   },
   renameTopic(db, { from, to }) { renameTopic(db, from, to, Date.now()); },
+  createTopic(db, { topic }) { return createTopic(db, topic, Date.now()); },
+  deleteTopic(db, { topic }) { return deleteTopic(db, topic, Date.now()); },
+  restoreTopic(db, { topic, keys }) {
+    if (!topic?.name) return;
+    db.topics[topic.name] = { ...topic };
+    const now = Date.now();
+    for (const k of keys || []) {
+      if (Object.hasOwn(db.articles, k) && !db.articles[k].topics.includes(topic.name)) {
+        db.articles[k].topics.push(topic.name);
+        db.articles[k].updatedAt = now;
+      }
+    }
+  },
   remove(db, { keys }) {
     const before = pick(db, keys);
     for (const a of before) delete db.articles[a.key];

@@ -121,10 +121,20 @@ export function ensureTopic(db, name, now) {
   if (!Object.hasOwn(db.topics, name)) db.topics[name] = { name, createdAt: now };
 }
 
-// Topics exist only while something is in them.
+export function createTopic(db, name, now = Date.now()) {
+  name = String(name || "").trim();
+  if (!name) return null;
+  ensureTopic(db, name, now);
+  db.topics[name].persistent = true;
+  return name;
+}
+
+// Topics exist while something is in them, or when explicitly created as persistent collections.
 export function pruneTopics(db) {
   const used = new Set(Object.values(db.articles).flatMap((a) => a.topics));
-  for (const name of Object.keys(db.topics)) if (!used.has(name)) delete db.topics[name];
+  for (const name of Object.keys(db.topics)) {
+    if (!used.has(name) && !db.topics[name].persistent) delete db.topics[name];
+  }
 }
 
 export function setStage(a, stage, now) {
@@ -165,13 +175,29 @@ export function mergeTabs(db, tabs, topic, now = Date.now()) {
 export function renameTopic(db, from, to, now) {
   to = to.trim();
   if (!to || to === from || !Object.hasOwn(db.topics, from)) return;
+  const persistent = Boolean(db.topics[from].persistent);
   if (!Object.hasOwn(db.topics, to)) db.topics[to] = { ...db.topics[from], name: to };
+  else if (persistent) db.topics[to].persistent = true;
   delete db.topics[from];
   for (const a of Object.values(db.articles)) {
     if (!a.topics.includes(from)) continue;
     a.topics = [...new Set(a.topics.map((t) => (t === from ? to : t)))];
     a.updatedAt = now;
   }
+}
+
+export function deleteTopic(db, name, now = Date.now()) {
+  if (!Object.hasOwn(db.topics, name)) return null;
+  const topic = { ...db.topics[name] };
+  delete db.topics[name];
+  const keys = [];
+  for (const [key, a] of Object.entries(db.articles)) {
+    if (!a.topics.includes(name)) continue;
+    keys.push(key);
+    a.topics = a.topics.filter((t) => t !== name);
+    a.updatedAt = now;
+  }
+  return { topic, keys };
 }
 
 // ---------- topic naming ----------
@@ -303,6 +329,15 @@ export function importDb(db, data, now = Date.now()) {
       notes: win.notes || lose.notes, addedAt: Math.min(cur.addedAt, inc.addedAt)
     };
     updated++;
+  }
+  if (data.topics && typeof data.topics === "object" && !Array.isArray(data.topics)) {
+    for (const [t, meta] of Object.entries(data.topics)) {
+      if (meta?.persistent !== true) continue;
+      const name = t.trim();
+      if (!name) continue;
+      ensureTopic(db, name, num(meta.createdAt) || now);
+      db.topics[name].persistent = true;
+    }
   }
   return { added, updated, invalid };
 }
